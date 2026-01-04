@@ -1,36 +1,275 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PT Image Sass - 消息系统项目
 
-## Getting Started
+一个基于 Next.js 和 React 构建的高性能消息系统，实现了完整的消息发送、接收、搜索、离线缓存等功能。
 
-First, run the development server:
+## 项目结构
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+pt-image-sass/
+├── app/                          # Next.js App Router 目录
+│   ├── api/                      # API 路由
+│   │   └── message/
+│   │       └── send/
+│   │           └── route.ts      # 消息发送 API 端点
+│   ├── messages/
+│   │   └── page.tsx              # 消息页面主组件
+│   ├── layout.tsx                # 根布局
+│   ├── page.tsx                  # 首页
+│   └── globals.css               # 全局样式
+├── components/                   # React 组件
+│   ├── ui/                       # 基础 UI 组件（Button, Input 等）
+│   └── message/                  # 消息相关组件
+│       ├── MessageItem.tsx       # 消息项组件
+│       ├── MessageList.tsx       # 消息列表组件（虚拟滚动）
+│       ├── MessageInput.tsx      # 消息输入组件
+│       └── MessageSearch.tsx     # 搜索组件
+├── contexts/                     # React Context
+│   └── MessageContext.tsx        # 消息状态管理
+├── lib/                          # 工具库
+│   ├── api/
+│   │   └── message.ts            # 消息 API 封装
+│   ├── types/
+│   │   └── message.ts            # 消息类型定义
+│   ├── request.ts                # HTTP 请求封装模块
+│   └── utils.ts                  # 通用工具函数
+└── public/                       # 静态资源
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 核心功能
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 1. HTTP 请求封装 (`lib/request.ts`)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**设计思路：**
+- 基于原生 `fetch` API 封装，无需额外依赖
+- 统一的错误处理机制，使用自定义 `RequestError` 类
+- 支持超时控制（默认 10 秒，可配置）
+- 支持基础 URL 配置（通过环境变量 `NEXT_PUBLIC_API_BASE_URL`）
+- 提供便捷的 HTTP 方法：`get`、`post`、`put`、`del`、`patch`
+- 完整的 TypeScript 类型支持
 
-## Learn More
+**关键特性：**
+- 请求超时处理：使用 `Promise.race` 实现超时控制
+- 错误统一处理：自动解析 JSON/文本响应，统一错误格式
+- 类型安全：泛型支持，确保响应数据类型正确
 
-To learn more about Next.js, take a look at the following resources:
+**使用示例：**
+```typescript
+import { get, post } from '@/lib/request';
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+// GET 请求
+const response = await get<ResponseType>('/api/data');
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+// POST 请求
+const result = await post<ResponseType>('/api/data', { key: 'value' });
+```
 
-## Deploy on Vercel
+### 2. 消息发送功能 (`lib/api/message.ts`)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**实现方式：**
+- 模拟异步消息发送接口
+- 随机延迟 0.5-2 秒模拟网络延迟
+- 70% 成功率，30% 失败率（模拟真实场景）
+- 通过封装的 `request` 模块调用
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**完成时间：** 约 30 分钟
+
+### 3. 消息列表性能优化
+
+**虚拟滚动实现：**
+- 只渲染可见区域的消息，大幅减少 DOM 节点数量
+- 使用 `useMemo` 计算可见区域，避免不必要的重新计算
+- 预渲染机制（overscan）：预渲染上下各 5 条消息，保证滚动流畅
+- 固定高度计算：预估每条消息高度，简化虚拟滚动逻辑
+
+**性能优化措施：**
+1. **虚拟滚动**：只渲染可见区域 + 预渲染缓冲区域的消息
+2. **React 优化**：
+   - 使用 `useMemo` 缓存计算结果
+   - 使用 `useCallback` 缓存函数引用
+   - 避免不必要的重新渲染
+3. **事件处理优化**：
+   - 滚动事件使用节流（通过 React 的状态更新机制）
+   - 减少 DOM 操作，使用 CSS transform 进行定位
+
+**预期性能：**
+- 200+ 条消息列表滚动流畅，无明显卡顿
+- 内存占用低，只维护可见区域的消息节点
+
+**完成时间：** 约 1.5 小时
+
+### 4. 历史消息分页加载
+
+**实现方式：**
+- 滚动到列表顶部时自动触发加载
+- 每次加载 50 条历史消息
+- 异步加载，显示加载状态
+- 新消息插入到列表开头
+
+**完成时间：** 约 45 分钟
+
+### 5. 搜索与过滤功能
+
+**功能特性：**
+- 关键字搜索：实时搜索消息内容
+- 发送人过滤：按发送人筛选消息
+- 高亮显示：匹配的关键字高亮显示（黄色背景）
+- 支持组合搜索：关键字 + 发送人同时过滤
+
+**实现细节：**
+- 使用 `useMemo` 缓存过滤结果
+- 不区分大小写的搜索匹配
+- 实时更新搜索结果
+
+**完成时间：** 约 1 小时
+
+### 6. 日期分组与粘性标题
+
+**功能特性：**
+- 自动按日期分组消息
+- 日期标题显示：今天、昨天、具体日期
+- 滚动时日期标题吸顶显示
+- 每个日期分组独立渲染
+
+**实现方式：**
+- 使用 `useMemo` 计算日期分组
+- CSS `sticky` 定位实现吸顶效果
+- 动态计算每个分组的位置偏移
+
+**完成时间：** 约 1.5 小时
+
+### 7. 离线消息与重连机制
+
+**功能特性：**
+- 监听网络状态（online/offline 事件）
+- 离线时将消息加入待发送队列
+- 网络恢复后自动重发待发送消息
+- UI 显示网络状态指示器
+
+**实现细节：**
+- 使用浏览器 `online`/`offline` 事件
+- 维护待发送消息队列
+- 重连后按顺序重发消息
+- 显示待发送消息数量
+
+**完成时间：** 约 1 小时
+
+### 8. 消息撤回与删除
+
+**功能特性：**
+- 支持撤回 2 分钟内发送的消息
+- 支持删除消息（带确认提示）
+- 鼠标悬停显示操作按钮
+- 撤回后显示“[消息已撤回]”提示
+
+**实现方式：**
+- 时间检查：发送后 2 分钟内可撤回
+- 状态管理：使用 Context 统一管理消息状态
+- UI 反馈：撤回后更新消息内容显示
+
+**完成时间：** 约 45 分钟
+
+### 9. 草稿保存
+
+**功能特性：**
+- 输入框内容自动保存到 localStorage
+- 刷新页面后自动恢复草稿
+- 发送成功后自动清空草稿
+- 防抖保存（300ms）
+
+**实现方式：**
+- 使用 `localStorage` 持久化存储
+- `useEffect` 实现防抖保存
+- 组件挂载时恢复草稿
+
+**完成时间：** 约 30 分钟
+
+### 10. 新消息提示
+
+**功能特性：**
+- 用户向上滚动浏览历史时，有新消息显示提示
+- 显示未读消息数量
+- 一键跳转到底部查看新消息
+- 仅在用户不在底部时显示
+
+**实现方式：**
+- 跟踪最后读取的消息索引
+- 滚动时检测是否在底部
+- 动态显示/隐藏新消息提示按钮
+
+**完成时间：** 约 45 分钟
+
+## 技术栈
+
+- **框架**: Next.js 16.1.0 (App Router)
+- **语言**: TypeScript 5
+- **UI 库**: React 19.2.3
+- **样式**: Tailwind CSS 4
+- **组件库**: Radix UI, Lucide React
+- **状态管理**: React Context API
+
+## 开发指南
+
+### 安装依赖
+
+```bash
+pnpm install
+```
+
+### 开发模式
+
+```bash
+pnpm dev
+```
+
+访问 [http://localhost:3000/messages](http://localhost:3000/messages) 查看消息页面。
+
+### 构建生产版本
+
+```bash
+pnpm build
+pnpm start
+```
+
+## 环境变量
+
+创建 `.env.local` 文件（可选）：
+
+```env
+# API 基础 URL（可选，默认使用相对路径）
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3000
+```
+
+## 项目亮点
+
+1. **高性能虚拟滚动**：支持大量消息流畅滚动
+2. **完善的错误处理**：统一的请求错误处理机制
+3. **离线支持**：网络断开时消息队列缓存，重连后自动重发
+4. **良好的用户体验**：搜索高亮、日期分组、新消息提示等
+5. **类型安全**：完整的 TypeScript 类型定义
+6. **代码组织清晰**：组件拆分合理，职责单一
+
+## 性能优化总结
+
+1. **虚拟滚动**：只渲染可见区域，大幅减少 DOM 节点
+2. **React 优化**：useMemo、useCallback 减少不必要的计算和渲染
+3. **事件优化**：滚动事件处理优化，避免性能瓶颈
+4. **状态管理**：使用 Context 统一管理，避免 prop drilling
+5. **代码分割**：Next.js 自动代码分割，按需加载
+
+## 总开发时间
+
+- 基础架构搭建（请求封装、类型定义）：**1 小时**
+- 消息列表基础功能（虚拟滚动、发送消息）：**2 小时**
+- 高级功能开发（搜索、分页、日期分组等）：**6 小时**
+- 优化和调试：**1 小时**
+
+**总计：约 10 小时**
+
+## 后续优化建议
+
+1. 使用 `react-window` 或 `react-virtuoso` 等成熟虚拟滚动库替代自定义实现
+2. 实现真实的后端 API 集成
+3. 添加消息推送通知功能
+4. 支持图片、文件等多媒体消息
+5. 实现消息加密功能
+6. 添加消息搜索历史记录
